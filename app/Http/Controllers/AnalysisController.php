@@ -50,8 +50,8 @@ class AnalysisController extends Controller
         return response()->json([
             'message'=> 'Analysis completed successfully',
             'total_files' => count($phpFiles),
-            'analysis' => $analysis,
-            'metrics' => $metrics,
+            // 'analysis' => $analysis,
+            // 'metrics' => $metrics,
             'detection' => $detection
         ]);
     }

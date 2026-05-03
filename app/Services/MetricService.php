@@ -31,7 +31,8 @@ class MetricService
                 $methodResults[$methodName] = [
                     'ATFD' => $ATFD,
                     'LAA' => round($LAA, 2),
-                    'FDP' => $FDP
+                    'FDP' => $FDP,
+                    'foreign_access_by_class' => $data['foreign_access_by_class'] ?? []
                 ];
             }
 
