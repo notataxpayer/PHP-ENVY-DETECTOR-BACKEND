@@ -25,9 +25,9 @@ class DetectionService
 
                 // Feature Envy rule
                 $isFeatureEnvy =
-                    $ATFD >= 2 &&
+                    $ATFD > 2 &&
                     $LAA < 0.33 &&
-                    $FDP >= 2;
+                    $FDP <= 2;
 
                 // Status (USER-FRIENDLY)
                 $status = $isFeatureEnvy ? 'ENVY DETECTED' : 'PASSED';

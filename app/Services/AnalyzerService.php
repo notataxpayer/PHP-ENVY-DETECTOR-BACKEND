@@ -56,29 +56,83 @@ class AnalyzerService
                     // 🔹 Deteksi property access
                     if ($node instanceof Node\Expr\PropertyFetch && $this->currentMethod) {
 
+                        /**
+                         * CASE 1
+                         * $this->name
+                         * $this->status
+                         * $this->amount
+                         */
                         if ($node->var instanceof Node\Expr\Variable) {
 
                             $varName = $node->var->name;
 
                             if ($varName === 'this') {
-                                // LOCAL
-                                $this->methods[$this->currentMethod]['local_access']++;
+
+                                /**
+                                 * Jangan hitung local access jika property ini
+                                 * dipakai sebagai object perantara:
+                                 *
+                                 * $this->customer->name
+                                 * $this->order->price
+                                 */
+                                if (
+                                    !($node->name instanceof Node\Identifier) ||
+                                    !in_array(
+                                        $node->name->toString(),
+                                        ['customer', 'order', 'product', 'user']
+                                    )
+                                ) {
+                                    $this->methods[$this->currentMethod]['local_access']++;
+                                }
+
                             } else {
-                                // FOREIGN
+
                                 $this->methods[$this->currentMethod]['foreign_access']++;
 
-                                // pakai class mapping dari inference, kalau ga ada ya pakai nama variabel (misal: $db->query() jadi classnya "db")
                                 $className = $this->varTypes[$varName] ?? $varName;
 
-                                // unique class
                                 $this->methods[$this->currentMethod]['foreign_classes'][$className] = true;
 
-                                // count per class
-                                if (!isset($this->methods[$this->currentMethod]['foreign_access_by_class'][$className])) {
+                                if (
+                                    !isset(
+                                        $this->methods[$this->currentMethod]['foreign_access_by_class'][$className]
+                                    )
+                                ) {
                                     $this->methods[$this->currentMethod]['foreign_access_by_class'][$className] = 0;
                                 }
 
-                                // increment count untuk class ini
+                                $this->methods[$this->currentMethod]['foreign_access_by_class'][$className]++;
+                            }
+                        }
+
+                        /**
+                         * CASE 2
+                         * $this->customer->name
+                         * $this->order->price
+                         */
+                        elseif ($node->var instanceof Node\Expr\PropertyFetch) {
+
+                            $parent = $node->var;
+
+                            if (
+                                $parent->var instanceof Node\Expr\Variable &&
+                                $parent->var->name === 'this'
+                            ) {
+
+                                $className = $parent->name->toString();
+
+                                $this->methods[$this->currentMethod]['foreign_access']++;
+
+                                $this->methods[$this->currentMethod]['foreign_classes'][$className] = true;
+
+                                if (
+                                    !isset(
+                                        $this->methods[$this->currentMethod]['foreign_access_by_class'][$className]
+                                    )
+                                ) {
+                                    $this->methods[$this->currentMethod]['foreign_access_by_class'][$className] = 0;
+                                }
+
                                 $this->methods[$this->currentMethod]['foreign_access_by_class'][$className]++;
                             }
                         }
