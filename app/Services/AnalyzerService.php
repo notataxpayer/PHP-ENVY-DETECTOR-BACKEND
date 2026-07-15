@@ -22,14 +22,36 @@ class AnalyzerService
 
             $visitor = new class extends NodeVisitorAbstract {
 
+                /**
+                 * Variable Type Inference
+                 * contoh:
+                 * $customer = new Customer();
+                 */
                 private $varTypes = [];
+
+                /**
+                 * Object Property Mapping
+                 * contoh:
+                 * $this->customer = new Customer();
+                 *
+                 * hasil:
+                 * customer => Customer
+                 */
+                private $objectProperties = [];
+
                 public $methods = [];
+
                 private $currentMethod = null;
 
                 public function enterNode(Node $node)
                 {
-                    // 🔹 Deteksi method
+                    /**
+                     * =====================================================
+                     * METHOD
+                     * =====================================================
+                     */
                     if ($node instanceof Node\Stmt\ClassMethod) {
+
                         $this->currentMethod = $node->name->toString();
 
                         $this->methods[$this->currentMethod] = [
@@ -40,100 +62,145 @@ class AnalyzerService
                         ];
                     }
 
-                    // 🔹 Deteksi assignment (type inference)
+                    /**
+                     * =====================================================
+                     * VARIABLE TYPE INFERENCE
+                     * $customer = new Customer();
+                     * =====================================================
+                     */
                     if (
                         $node instanceof Assign &&
                         $node->var instanceof Node\Expr\Variable &&
                         $node->expr instanceof New_ &&
                         $node->expr->class instanceof Name
                     ) {
+
                         $varName = $node->var->name;
+
                         $className = $node->expr->class->toString();
 
                         $this->varTypes[$varName] = $className;
                     }
 
-                    // 🔹 Deteksi property access
-                    if ($node instanceof Node\Expr\PropertyFetch && $this->currentMethod) {
+                    /**
+                     * =====================================================
+                     * OBJECT PROPERTY DETECTION
+                     * $this->customer = new Customer();
+                     * =====================================================
+                     */
+                    if (
+                        $node instanceof Assign &&
+                        $node->var instanceof Node\Expr\PropertyFetch &&
+                        $node->var->var instanceof Node\Expr\Variable &&
+                        $node->var->var->name === "this" &&
+                        $node->expr instanceof New_ &&
+                        $node->expr->class instanceof Name
+                    ) {
+
+                        $propertyName = $node->var->name->toString();
+
+                        $className = $node->expr->class->toString();
+
+                        $this->objectProperties[$propertyName] = $className;
+                    }
+
+                    /**
+                     * =====================================================
+                     * PROPERTY ACCESS
+                     * =====================================================
+                     */
+                    if (
+                        $node instanceof Node\Expr\PropertyFetch &&
+                        $this->currentMethod
+                    ) {
 
                         /**
+                         * ----------------------------------------------
                          * CASE 1
                          * $this->name
                          * $this->status
-                         * $this->amount
+                         * ----------------------------------------------
                          */
                         if ($node->var instanceof Node\Expr\Variable) {
 
                             $varName = $node->var->name;
 
-                            if ($varName === 'this') {
+                            if ($varName === "this") {
+
+                                $property = $node->name->toString();
 
                                 /**
-                                 * Jangan hitung local access jika property ini
-                                 * dipakai sebagai object perantara:
-                                 *
-                                 * $this->customer->name
-                                 * $this->order->price
+                                 * Jika property merupakan object,
+                                 * jangan dihitung sebagai local access
                                  */
-                                if (
-                                    !($node->name instanceof Node\Identifier) ||
-                                    !in_array(
-                                        $node->name->toString(),
-                                        ['customer', 'order', 'product', 'user']
-                                    )
-                                ) {
-                                    $this->methods[$this->currentMethod]['local_access']++;
+                                if (!isset($this->objectProperties[$property])) {
+
+                                    $this->methods[$this->currentMethod]["local_access"]++;
                                 }
 
-                            } else {
+                            }
 
-                                $this->methods[$this->currentMethod]['foreign_access']++;
+                            /**
+                             * $customer->name
+                             */
+                            else {
 
-                                $className = $this->varTypes[$varName] ?? $varName;
+                                $this->methods[$this->currentMethod]["foreign_access"]++;
 
-                                $this->methods[$this->currentMethod]['foreign_classes'][$className] = true;
+                                $className =
+                                    $this->varTypes[$varName]
+                                    ?? $varName;
+
+                                $this->methods[$this->currentMethod]["foreign_classes"][$className] = true;
 
                                 if (
                                     !isset(
-                                        $this->methods[$this->currentMethod]['foreign_access_by_class'][$className]
+                                        $this->methods[$this->currentMethod]["foreign_access_by_class"][$className]
                                     )
                                 ) {
-                                    $this->methods[$this->currentMethod]['foreign_access_by_class'][$className] = 0;
+                                    $this->methods[$this->currentMethod]["foreign_access_by_class"][$className] = 0;
                                 }
 
-                                $this->methods[$this->currentMethod]['foreign_access_by_class'][$className]++;
+                                $this->methods[$this->currentMethod]["foreign_access_by_class"][$className]++;
                             }
                         }
 
                         /**
+                         * ----------------------------------------------
                          * CASE 2
                          * $this->customer->name
-                         * $this->order->price
+                         * ----------------------------------------------
                          */
-                        elseif ($node->var instanceof Node\Expr\PropertyFetch) {
+                        elseif (
+                            $node->var instanceof Node\Expr\PropertyFetch
+                        ) {
 
                             $parent = $node->var;
 
                             if (
                                 $parent->var instanceof Node\Expr\Variable &&
-                                $parent->var->name === 'this'
+                                $parent->var->name === "this"
                             ) {
 
-                                $className = $parent->name->toString();
+                                $propertyName = $parent->name->toString();
 
-                                $this->methods[$this->currentMethod]['foreign_access']++;
+                                $className =
+                                    $this->objectProperties[$propertyName]
+                                    ?? $propertyName;
 
-                                $this->methods[$this->currentMethod]['foreign_classes'][$className] = true;
+                                $this->methods[$this->currentMethod]["foreign_access"]++;
+
+                                $this->methods[$this->currentMethod]["foreign_classes"][$className] = true;
 
                                 if (
                                     !isset(
-                                        $this->methods[$this->currentMethod]['foreign_access_by_class'][$className]
+                                        $this->methods[$this->currentMethod]["foreign_access_by_class"][$className]
                                     )
                                 ) {
-                                    $this->methods[$this->currentMethod]['foreign_access_by_class'][$className] = 0;
+                                    $this->methods[$this->currentMethod]["foreign_access_by_class"][$className] = 0;
                                 }
 
-                                $this->methods[$this->currentMethod]['foreign_access_by_class'][$className]++;
+                                $this->methods[$this->currentMethod]["foreign_access_by_class"][$className]++;
                             }
                         }
                     }
@@ -148,17 +215,19 @@ class AnalyzerService
             };
 
             $traverser = new NodeTraverser();
+
             $traverser->addVisitor($visitor);
+
             $traverser->traverse($ast);
 
-            // FIX: convert foreign_classes jadi array (per file, bukan global)
             foreach ($visitor->methods as &$method) {
-                $method['foreign_classes'] = array_keys($method['foreign_classes']);
+                $method["foreign_classes"] =
+                    array_keys($method["foreign_classes"]);
             }
 
             $results[] = [
-                'file' => $fileName,
-                'methods' => $visitor->methods
+                "file" => $fileName,
+                "methods" => $visitor->methods
             ];
         }
 
